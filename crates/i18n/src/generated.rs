@@ -303,9 +303,8 @@ pub mod common {
     pub fn get(key: &str) -> Option<&'static str> {
         match key {
             "cancel" => Some(cancel()),
-            "dismiss" => Some(dismiss()),
-            "error" => Some(error()),
-            "info" => Some(info()),
+            "clear_all" => Some(clear_all()),
+            "copy" => Some(copy()),
             "local" => Some(local()),
             "open" => Some(open()),
             "refresh" => Some(refresh()),
@@ -315,8 +314,6 @@ pub mod common {
             "select" => Some(select()),
             "selected" => Some(selected()),
             "settings" => Some(settings()),
-            "success" => Some(success()),
-            "warning" => Some(warning()),
             _ => None,
         }
     }
@@ -326,22 +323,16 @@ pub mod common {
             _ => "Cancel",
         }
     }
-    pub fn dismiss() -> &'static str {
+    pub fn clear_all() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Закрыть",
-            _ => "Dismiss",
+            1 => "Очистить все",
+            _ => "Clear all",
         }
     }
-    pub fn error() -> &'static str {
+    pub fn copy() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Ошибка",
-            _ => "Error",
-        }
-    }
-    pub fn info() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Информация",
-            _ => "Info",
+            1 => "Скопировать",
+            _ => "Copy",
         }
     }
     pub fn local() -> &'static str {
@@ -404,18 +395,6 @@ pub mod common {
             _ => "Settings",
         }
     }
-    pub fn success() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Успех",
-            _ => "Success",
-        }
-    }
-    pub fn warning() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Предупреждение",
-            _ => "Warning",
-        }
-    }
 }
 pub mod instances {
     pub fn get(key: &str) -> Option<&'static str> {
@@ -437,6 +416,7 @@ pub mod instances {
             "java_clear" => Some(java_clear()),
             "java_find" => Some(java_find()),
             "java_install_required" => Some(java_install_required()),
+            "java_invalid" => Some(java_invalid()),
             "java_not_found" => Some(java_not_found()),
             "java_path" => Some(java_path()),
             "java_path_auto_detect" => Some(java_path_auto_detect()),
@@ -593,6 +573,12 @@ pub mod instances {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Дождитесь завершения локальной установки, чтобы настроить Java.",
             _ => "Wait for the local install to finish before configuring Java.",
+        }
+    }
+    pub fn java_invalid() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Не подходящий исполняемый файл Java",
+            _ => "Not a compatible Java executable",
         }
     }
     pub fn java_not_found() -> &'static str {
@@ -1046,7 +1032,6 @@ pub mod logs {
             "clear" => Some(clear()),
             "collapse" => Some(collapse()),
             "color" => Some(color()),
-            "copy" => Some(copy()),
             "current_run" => Some(current_run()),
             "empty" => Some(empty()),
             "empty_file" => Some(empty_file()),
@@ -1086,12 +1071,6 @@ pub mod logs {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Подсвечивать строки",
             _ => "Color lines",
-        }
-    }
-    pub fn copy() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Скопировать",
-            _ => "Copy",
         }
     }
     pub fn current_run() -> &'static str {
@@ -1286,14 +1265,12 @@ pub mod notifications {
             "accounts_reset_from_corruption" => Some(accounts_reset_from_corruption()),
             "already_launching_or_running" => Some(already_launching_or_running()),
             "authentication_cancelled" => Some(authentication_cancelled()),
-            "copied" => Some(copied()),
             "data_from_newer_launcher" => Some(data_from_newer_launcher()),
             "delete_all_data_busy" => Some(delete_all_data_busy()),
             "enter_offline_nickname" => Some(enter_offline_nickname()),
             "install_already_running" => Some(install_already_running()),
             "instance_not_installed_locally" => Some(instance_not_installed_locally()),
             "instances_load_failed" => Some(instances_load_failed()),
-            "invalid_java_path" => Some(invalid_java_path()),
             "java_path_install_in_progress" => Some(java_path_install_in_progress()),
             "launch_auth_offline_fallback" => Some(launch_auth_offline_fallback()),
             "local_instance_loader_version_required" => {
@@ -1335,12 +1312,6 @@ pub mod notifications {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => format!("Ошибка авторизации: {error}"),
             _ => format!("Authentication failed: {error}"),
-        }
-    }
-    pub fn copied() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Скопировано",
-            _ => "Copied",
         }
     }
     pub fn data_from_newer_launcher() -> &'static str {
@@ -1509,14 +1480,6 @@ pub mod notifications {
             }
         }
     }
-    pub fn invalid_java_path() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => {
-                "Неверная установка Java: выбранный файл не является совместимым исполняемым файлом Java"
-            }
-            _ => "Invalid Java installation: the selected file is not a compatible Java executable",
-        }
-    }
     pub fn java_path_install_in_progress() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Путь к Java нельзя изменить, пока идёт локальная установка",
@@ -1649,6 +1612,24 @@ pub mod palette {
             _ => None,
         }
     }
+    pub fn add_account(name: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Добавить аккаунт: {name}"),
+            _ => format!("Add account for {name}"),
+        }
+    }
+    pub fn install(name: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Установить: {name}"),
+            _ => format!("Install {name}"),
+        }
+    }
+    pub fn kill(name: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Завершить: {name}"),
+            _ => format!("Kill {name}"),
+        }
+    }
     pub fn placeholder() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Поиск сборок и действий",
@@ -1661,6 +1642,12 @@ pub mod palette {
             _ => format!("Play {name}"),
         }
     }
+    pub fn retry(name: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Повторить: {name}"),
+            _ => format!("Retry {name}"),
+        }
+    }
     pub fn search() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Поиск",
@@ -1671,6 +1658,12 @@ pub mod palette {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Палитра команд",
             _ => "Command palette",
+        }
+    }
+    pub fn update(name: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Обновить: {name}"),
+            _ => format!("Update {name}"),
         }
     }
 }

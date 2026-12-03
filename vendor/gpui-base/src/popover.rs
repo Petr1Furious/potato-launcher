@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, Context, DismissEvent, ElementId, EventEmitter, FocusHandle,
+    Anchor, Animation, AnimationExt as _, AnyElement, App, Context, DismissEvent, ElementId, EventEmitter, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _,
     Render, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Subscription, Window, div, prelude::FluentBuilder as _,
+    Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -14,6 +14,8 @@ use crate::{
 
 const CONTEXT: &str = "Popover";
 const CONTENT_CONTEXT: &str = "PopoverContent";
+const ENTER_DURATION: std::time::Duration = std::time::Duration::from_millis(150);
+const ENTER_OFFSET: f32 = -8.;
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
@@ -46,6 +48,8 @@ pub struct PopoverState {
     /// Held while open, so that a state collected without being closed — this
     /// lives in element state — takes its registration with it.
     deferred_context: Option<DeferredPopover>,
+    /// Keys the enter animation, so it plays on every open, not just the first.
+    opened: u64,
 }
 
 impl PopoverState {
@@ -58,6 +62,7 @@ impl PopoverState {
             on_open_change: None,
             dismiss_subscription: None,
             deferred_context: None,
+            opened: 0,
         }
     }
 
@@ -87,6 +92,9 @@ impl PopoverState {
 
     #[doc(hidden)]
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open && !self.open {
+            self.opened += 1;
+        }
         self.open = open;
         self.deferred_context = open.then(|| GlobalState::register_deferred_popover(cx));
     }
@@ -378,6 +386,7 @@ impl RenderOnce for Popover {
         });
 
         let open = state.read(cx).is_open();
+        let opened = state.read(cx).opened;
         let focus_handle = state.read(cx).focus_handle(cx);
         let Some(trigger) = self.trigger else {
             return div().id("empty").into_any_element();
@@ -451,6 +460,16 @@ impl RenderOnce for Popover {
                     }
                 })
             });
+        let content = content.with_animation(
+            ElementId::NamedInteger("popover-enter".into(), opened),
+            Animation::new(ENTER_DURATION).with_easing(crate::animation::ease_out_cubic),
+            |content, delta| {
+                content
+                    .relative()
+                    .top(px(ENTER_OFFSET * (1. - delta)))
+                    .opacity(delta)
+            },
+        );
         popup.content(content).into_any_element()
     }
 }

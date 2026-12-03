@@ -7,6 +7,10 @@ pub struct LauncherUI {
 }
 
 impl LauncherUI {
+    pub fn instances_page(&self) -> &Entity<InstancesPage> {
+        &self.instances_page
+    }
+
     pub fn new(data: &DataEntities, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             instances_page: cx.new(|cx| InstancesPage::new(data, window, cx)),

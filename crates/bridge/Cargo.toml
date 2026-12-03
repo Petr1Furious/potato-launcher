@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 instance = { path = "../instance" }
 launcher-auth = { path = "../auth" }
+serde.workspace = true
 tokio.workspace = true
 url.workspace = true

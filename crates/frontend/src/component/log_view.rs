@@ -11,6 +11,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, IndexPath, Selectable as _, Sizable, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
+    clipboard::Clipboard,
     h_flex,
     input::{
         Editor, EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
@@ -21,13 +22,13 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AppContext, ClipboardItem, Context, Entity, HighlightStyle, Hsla, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Task, Window, div, prelude::*, relative, rems,
+    AppContext, Context, Entity, HighlightStyle, Hsla, IntoElement, ParentElement, Render,
+    SharedString, Styled, Subscription, Task, Window, div, prelude::*, relative, rems,
 };
-use launcher_bridge::{BackendSender, MessageToBackend, NotificationLevel};
+use launcher_bridge::{BackendSender, LogViewOptions, MessageToBackend};
 use launcher_i18n as t;
 
-use crate::entity::notification::NotificationEntries;
+use crate::entity::settings::LauncherSettingsEntries;
 
 const MAX_LINES: usize = 50_000;
 const LOG_LANGUAGE: &str = "potato-log";
@@ -421,7 +422,7 @@ pub struct LogView {
     wrap: bool,
     collapse: bool,
     sender: BackendSender,
-    notifications: Entity<NotificationEntries>,
+    settings: Entity<LauncherSettingsEntries>,
     _poll: Task<()>,
     _load: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -432,14 +433,15 @@ impl LogView {
         live_path: PathBuf,
         game_dir: PathBuf,
         sender: BackendSender,
-        notifications: Entity<NotificationEntries>,
+        settings: Entity<LauncherSettingsEntries>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let options = settings.read(cx).settings.log_view;
         let starts = Rc::new(RefCell::new(Vec::new()));
         let kinds = Rc::new(RefCell::new(Vec::new()));
         let folds: Rc<RefCell<Vec<FoldRange>>> = Rc::new(RefCell::new(Vec::new()));
-        let colored = Rc::new(Cell::new(true));
+        let colored = Rc::new(Cell::new(options.colored));
         let theme = cx.theme();
         let colors = LevelColors {
             debug: theme.muted_foreground,
@@ -471,7 +473,7 @@ impl LogView {
             let mut state = EditorState::new(window, cx)
                 .language(LOG_LANGUAGE)
                 .line_number(true)
-                .soft_wrap(true)
+                .soft_wrap(options.wrap)
                 .searchable(true)
                 .folding(true);
             state.set_scroll_beyond_last_line(Some(0), window, cx);
@@ -560,11 +562,11 @@ impl LogView {
             partial: String::new(),
             missing: false,
             loading: false,
-            keep_updating: true,
-            wrap: true,
-            collapse: true,
+            keep_updating: options.keep_updating,
+            wrap: options.wrap,
+            collapse: options.collapse,
             sender,
-            notifications,
+            settings,
             _poll: poll,
             _load: None,
             _subscriptions: subscriptions,
@@ -805,6 +807,18 @@ impl LogView {
         });
     }
 
+    fn save_options(&self, cx: &mut Context<Self>) {
+        let mut settings = self.settings.read(cx).settings.clone();
+        settings.log_view = LogViewOptions {
+            wrap: self.wrap,
+            colored: self.colored.get(),
+            collapse: self.collapse,
+            keep_updating: self.keep_updating,
+        };
+        self.sender
+            .send(MessageToBackend::SetLauncherSettings(settings));
+    }
+
     fn tool(id: &'static str, icon: IconName, tooltip: impl Into<SharedString>) -> Button {
         Button::new(id).small().ghost().icon(icon).tooltip(tooltip)
     }
@@ -851,6 +865,7 @@ impl Render for LogView {
                                 let wrap = this.wrap;
                                 this.editor
                                     .update(cx, |state, cx| state.set_soft_wrap(wrap, window, cx));
+                                this.save_options(cx);
                                 cx.notify();
                             })),
                     )
@@ -862,6 +877,7 @@ impl Render for LogView {
                                 this.editor.update(cx, |state, cx| {
                                     state.set_highlighter(LOG_LANGUAGE, cx)
                                 });
+                                this.save_options(cx);
                                 cx.notify();
                             })),
                     )
@@ -870,6 +886,7 @@ impl Render for LogView {
                             .selected(self.collapse)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.set_collapse(!this.collapse, cx);
+                                this.save_options(cx);
                             })),
                     )
                     .child(separator())
@@ -882,6 +899,7 @@ impl Render for LogView {
                                 if this.keep_updating {
                                     this.poll(window, cx);
                                 }
+                                this.save_options(cx);
                                 cx.notify();
                             })),
                     )
@@ -900,21 +918,18 @@ impl Render for LogView {
                             .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
                     )
                     .child(separator())
-                    .child(
-                        Self::tool("log-copy", IconName::Copy, t::logs::copy())
-                            .disabled(empty)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let text = this.editor.read(cx).text().to_string();
-                                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                this.notifications.update(cx, |entries, cx| {
-                                    entries.push(
-                                        NotificationLevel::Info,
-                                        t::notifications::copied(),
-                                        cx,
-                                    )
-                                });
-                            })),
-                    )
+                    .child(if empty {
+                        Self::tool("log-copy", IconName::Copy, t::common::copy())
+                            .disabled(true)
+                            .into_any_element()
+                    } else {
+                        let editor = self.editor.clone();
+                        Clipboard::new("log-copy")
+                            .small()
+                            .tooltip(t::common::copy())
+                            .value_fn(move |_, cx| editor.read(cx).text().to_string().into())
+                            .into_any_element()
+                    })
                     .child(
                         Self::tool("log-upload", IconName::Upload, t::logs::upload())
                             .disabled(empty)

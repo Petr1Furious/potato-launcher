@@ -24,7 +24,10 @@ use launcher_bridge::{
 };
 use launcher_i18n as t;
 
-use super::common::{backend_display_name, backend_display_names, can_launch, status_dot};
+use super::common::{
+    InstanceAction, backend_display_name, backend_display_names, instance_action, is_local,
+};
+use super::library::start_add_required_account;
 use super::modals::VersionList;
 use crate::component::{log_view::LogView, memory::MemoryControl};
 use crate::entity::{
@@ -201,6 +204,7 @@ impl InstancesPage {
                     }
                     let value = match page.data.java_resolve.read(cx).state(&event.0) {
                         Some(JavaResolveState::Found(path)) => path.to_string(),
+                        Some(JavaResolveState::Invalid) => return,
                         _ => String::new(),
                     };
                     page.java_path_input
@@ -310,9 +314,9 @@ impl InstancesPage {
             let path = crate::launch_log_path(&self.data.launcher_dir, &instance.dir_name);
             let game_dir = crate::game_dir(&self.data.launcher_dir, &instance.dir_name);
             let sender = self.data.backend_sender.clone();
-            let notifications = self.data.notifications.clone();
+            let settings = self.data.settings.clone();
             self.log_view =
-                Some(cx.new(|cx| LogView::new(path, game_dir, sender, notifications, window, cx)));
+                Some(cx.new(|cx| LogView::new(path, game_dir, sender, settings, window, cx)));
         }
         cx.notify();
     }
@@ -363,6 +367,9 @@ impl InstancesPage {
         };
         let value = self.java_path_input.read(cx).value().trim().to_string();
         self.data
+            .java_resolve
+            .update(cx, |cache, cx| cache.clear_invalid(&instance, cx));
+        self.data
             .backend_sender
             .send(MessageToBackend::SetInstanceJavaPath {
                 instance,
@@ -397,18 +404,39 @@ impl InstancesPage {
         {
             return;
         }
+        // An open dropdown menu keeps focus and would paint over the palette.
+        if window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains("PopupMenu"))
+        {
+            window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
+        }
         self.palette_open = true;
         let instances = self.data.instances.read(cx).entries.clone();
         let mut targets = Vec::new();
         let mut items = Vec::new();
-        for instance in instances.iter().filter(|instance| can_launch(instance)) {
+        for instance in &instances {
+            let name = instance.display_name.to_string();
+            let action = instance_action(instance);
+            let (label, icon) = match action {
+                InstanceAction::Play | InstanceAction::PlayAgain => {
+                    (t::palette::play(name), IconName::Play)
+                }
+                InstanceAction::Install => (t::palette::install(name), IconName::Download),
+                InstanceAction::Update => (t::palette::update(name), IconName::Download),
+                InstanceAction::Retry => (t::palette::retry(name), IconName::RotateCcw),
+                InstanceAction::AddAccount => (t::palette::add_account(name), IconName::UserPlus),
+                InstanceAction::Kill => (t::palette::kill(name), IconName::Square),
+                InstanceAction::Cancel | InstanceAction::Unavailable => continue,
+            };
             items.push(
                 CommandItem::new()
-                    .label(t::palette::play(instance.display_name.to_string()))
-                    .icon(IconName::Play)
+                    .label(label)
+                    .icon(icon)
                     .keywords([instance.dir_name.to_string()]),
             );
-            targets.push(PaletteTarget::Play(instance.handle.clone()));
+            targets.push(PaletteTarget::Action(instance.handle.clone(), action));
         }
         for instance in &instances {
             items.push(
@@ -461,6 +489,7 @@ impl InstancesPage {
                     let _ = close_page.update(cx, |page, _| page.palette_open = false);
                 })
                 .w(gpui_kit::px(520.0))
+                .min_h_0()
                 .margin_top(gpui_kit::px(96.0))
                 .close_button(false)
                 .p_0()
@@ -490,12 +519,7 @@ impl InstancesPage {
     fn run_palette(&mut self, target: PaletteTarget, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_open = false;
         match target {
-            PaletteTarget::Play(instance) => {
-                self.data.backend_sender.send(MessageToBackend::Launch {
-                    instance,
-                    account: None,
-                })
-            }
+            PaletteTarget::Action(handle, action) => self.run_action(&handle, action, cx),
             PaletteTarget::Route(route) => self.navigate(route, window, cx),
             PaletteTarget::Refresh => self.refresh(),
             PaletteTarget::CreateLocal => {
@@ -504,6 +528,38 @@ impl InstancesPage {
             }
         }
         self.focus_handle.focus(window, cx);
+    }
+
+    fn run_action(&mut self, handle: &InstanceHandle, action: InstanceAction, cx: &gpui_kit::App) {
+        let Some(instance) = self.find_instance(handle, cx) else {
+            return;
+        };
+        let sender = &self.data.backend_sender;
+        let install = || MessageToBackend::InstallInstance {
+            handle: handle.clone(),
+            force_overwrite: false,
+            launch_after_install: Some(true),
+        };
+        match action {
+            InstanceAction::Play | InstanceAction::PlayAgain => {
+                sender.send(MessageToBackend::Launch {
+                    instance: handle.clone(),
+                    account: None,
+                })
+            }
+            InstanceAction::Install | InstanceAction::Update => sender.send(install()),
+            InstanceAction::Retry if is_local(&instance) => {
+                sender.send(MessageToBackend::RetryCreateLocal(handle.clone()))
+            }
+            InstanceAction::Retry => sender.send(install()),
+            InstanceAction::AddAccount => {
+                if let Some(provider) = &instance.auth_provider {
+                    start_add_required_account(self, provider, cx);
+                }
+            }
+            InstanceAction::Kill => sender.send(MessageToBackend::KillInstance(handle.clone())),
+            InstanceAction::Cancel | InstanceAction::Unavailable => {}
+        }
     }
 
     fn hide_while_running(
@@ -594,7 +650,7 @@ impl InstancesPage {
                 .get(&url)
                 .cloned()
                 .unwrap_or_else(|| backend_display_name(&backend.url, false));
-            let color = super::common::fetch_state_color(&backend.fetch_state, cx);
+            let fetch_state = backend.fetch_state.clone();
             let n = count(&filter);
             library = library.child(
                 SidebarMenuItem::new(title)
@@ -610,7 +666,7 @@ impl InstancesPage {
                                     .text_color(cx.theme().muted_foreground)
                                     .child(n.to_string()),
                             )
-                            .child(status_dot(color))
+                            .children(super::common::fetch_state_icon(&fetch_state, cx))
                     })
                     .on_click(cx.listener(move |page, _, window, cx| {
                         page.filter = filter.clone();
@@ -771,7 +827,7 @@ impl InstancesPage {
 
 #[derive(Clone)]
 enum PaletteTarget {
-    Play(InstanceHandle),
+    Action(InstanceHandle, InstanceAction),
     Route(Route),
     Refresh,
     CreateLocal,

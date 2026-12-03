@@ -126,6 +126,11 @@ pub enum MessageToFrontend {
         level: NotificationLevel,
         message: Arc<str>,
     },
+    InstallFailed {
+        instance: InstanceHandle,
+        message: Arc<str>,
+    },
+    JavaPathInvalid(InstanceHandle),
     LaunchFinished {
         instance: InstanceHandle,
         exit: ExitOutcome,
@@ -280,6 +285,27 @@ pub struct LauncherSettingsView {
     pub hide_window_after_launch: bool,
     pub hide_usernames_in_cards: bool,
     pub language: String,
+    pub log_view: LogViewOptions,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LogViewOptions {
+    pub wrap: bool,
+    pub colored: bool,
+    pub collapse: bool,
+    pub keep_updating: bool,
+}
+
+impl Default for LogViewOptions {
+    fn default() -> Self {
+        Self {
+            wrap: true,
+            colored: true,
+            collapse: true,
+            keep_updating: true,
+        }
+    }
 }
 
 impl Default for LauncherSettingsView {
@@ -288,6 +314,7 @@ impl Default for LauncherSettingsView {
             hide_window_after_launch: false,
             hide_usernames_in_cards: false,
             language: "en".to_string(),
+            log_view: LogViewOptions::default(),
         }
     }
 }
@@ -302,6 +329,7 @@ impl LauncherSettingsView {
             hide_window_after_launch,
             hide_usernames_in_cards,
             language: language.into(),
+            log_view: LogViewOptions::default(),
         }
     }
 }

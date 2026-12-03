@@ -1,20 +1,18 @@
-use std::time::Duration;
-
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{Context, EventEmitter};
+use instance::storage::InstanceHandle;
 use launcher_bridge::NotificationLevel;
 
 #[derive(Clone, Debug)]
 pub struct NotificationEntry {
-    pub id: u64,
     pub level: NotificationLevel,
     pub message: String,
+    pub instance: Option<InstanceHandle>,
 }
 
+/// Notifications waiting for the window to show them.
 #[derive(Default)]
 pub struct NotificationEntries {
-    next_id: u64,
-    pub entries: Vec<NotificationEntry>,
-    _dismiss_tasks: Vec<Task<()>>,
+    pending: Vec<NotificationEntry>,
 }
 
 #[derive(Clone)]
@@ -29,36 +27,22 @@ impl NotificationEntries {
         message: impl Into<String>,
         cx: &mut Context<Self>,
     ) {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.entries.push(NotificationEntry {
-            id,
-            level,
-            message: message.into(),
-        });
-        if self.entries.len() > 5 {
-            self.entries.remove(0);
-        }
-        if matches!(
-            level,
-            NotificationLevel::Info | NotificationLevel::Success | NotificationLevel::Warning
-        ) {
-            let delay = match level {
-                NotificationLevel::Warning => Duration::from_secs(8),
-                _ => Duration::from_secs(5),
-            };
-            self._dismiss_tasks.push(cx.spawn(async move |entries, cx| {
-                cx.background_executor().timer(delay).await;
-                let _ = entries.update(cx, |entries, cx| entries.dismiss(id, cx));
-            }));
-        }
-        cx.emit(NotificationsUpdatedEvent);
-        cx.notify();
+        self.push_entry(
+            NotificationEntry {
+                level,
+                message: message.into(),
+                instance: None,
+            },
+            cx,
+        );
     }
 
-    pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.entries.retain(|entry| entry.id != id);
+    pub fn push_entry(&mut self, entry: NotificationEntry, cx: &mut Context<Self>) {
+        self.pending.push(entry);
         cx.emit(NotificationsUpdatedEvent);
-        cx.notify();
+    }
+
+    pub fn take(&mut self) -> Vec<NotificationEntry> {
+        std::mem::take(&mut self.pending)
     }
 }

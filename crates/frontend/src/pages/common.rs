@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, process::Command};
 
-use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement, Styled, div, prelude::*};
 use launcher_auth::providers::AuthProviderConfig;
 use launcher_bridge::{
@@ -94,16 +95,37 @@ pub fn error_alert(message: String, cx: &App) -> gpui_kit::Div {
         .child(message)
 }
 
-pub fn status_dot(color: Hsla) -> gpui_kit::Div {
-    div().flex_none().size_2().rounded_full().bg(color)
+pub fn fetch_failed(fetch_state: &BackendFetchState) -> bool {
+    matches!(
+        fetch_state,
+        BackendFetchState::Offline | BackendFetchState::Error(_)
+    )
 }
 
 pub fn fetch_state_color(fetch_state: &BackendFetchState, cx: &App) -> Hsla {
+    if fetch_failed(fetch_state) {
+        cx.theme().danger
+    } else {
+        cx.theme().muted_foreground
+    }
+}
+
+/// Nothing once fetched, a spinner while refreshing, an alert when it failed.
+pub fn fetch_state_icon(fetch_state: &BackendFetchState, cx: &App) -> Option<gpui_kit::AnyElement> {
     match fetch_state {
-        BackendFetchState::Offline | BackendFetchState::Error(_) => cx.theme().danger,
-        BackendFetchState::Fetching => cx.theme().warning,
-        BackendFetchState::Fetched { .. } => cx.theme().success,
-        BackendFetchState::NotFetched => cx.theme().muted_foreground,
+        BackendFetchState::Fetching => Some(
+            gpui_kit::component::spinner::Spinner::new()
+                .xsmall()
+                .color(cx.theme().muted_foreground)
+                .into_any_element(),
+        ),
+        state if fetch_failed(state) => Some(
+            gpui_kit::component::Icon::new(IconName::TriangleAlert)
+                .xsmall()
+                .text_color(cx.theme().danger)
+                .into_any_element(),
+        ),
+        _ => None,
     }
 }
 
@@ -188,10 +210,10 @@ pub fn status_tone(instance: &InstanceView) -> Option<StatusTone> {
         InstanceLiveStatus::NotInstalled
         | InstanceLiveStatus::Installing { .. }
         | InstanceLiveStatus::LaunchPreparing { .. } => Some(StatusTone::Neutral),
+        InstanceLiveStatus::OrphanedFromBackend => Some(StatusTone::Neutral),
         InstanceLiveStatus::Outdated
         | InstanceLiveStatus::OutdatedOffline
-        | InstanceLiveStatus::NeedsLauncherUpdate
-        | InstanceLiveStatus::OrphanedFromBackend => Some(StatusTone::Warning),
+        | InstanceLiveStatus::NeedsLauncherUpdate => Some(StatusTone::Warning),
         InstanceLiveStatus::InstallFailed(_) | InstanceLiveStatus::LaunchFailed(_) => {
             Some(StatusTone::Danger)
         }
@@ -207,30 +229,58 @@ pub fn status_badge(instance: &InstanceView, cx: &App) -> Option<gpui_kit::Div> 
         StatusTone::Danger => cx.theme().danger,
     };
     Some(
-        h_flex()
+        div()
             .flex_none()
-            .items_center()
-            .gap_1p5()
             .px_2()
             .py_0p5()
             .rounded_full()
             .bg(color.opacity(0.12))
             .text_xs()
             .text_color(color)
-            .child(status_dot(color))
             .child(status_label(instance)),
     )
 }
 
-pub fn can_launch(instance: &InstanceView) -> bool {
-    matches!(
-        instance.status,
-        InstanceLiveStatus::Installed
-            | InstanceLiveStatus::OutdatedOffline
-            | InstanceLiveStatus::OrphanedFromBackend
-            | InstanceLiveStatus::LaunchFailed(_)
-    ) || (instance.locally_installed
-        && matches!(instance.status, InstanceLiveStatus::NeedsLauncherUpdate))
+/// What the instance's main button does, which follows its status.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InstanceAction {
+    Install,
+    Update,
+    Retry,
+    Play,
+    PlayAgain,
+    AddAccount,
+    Cancel,
+    Kill,
+    Unavailable,
+}
+
+pub fn instance_action(instance: &InstanceView) -> InstanceAction {
+    let blocked = instance.launch_blocked_reason.is_some();
+    match &instance.status {
+        InstanceLiveStatus::Installing { .. } | InstanceLiveStatus::LaunchPreparing { .. } => {
+            InstanceAction::Cancel
+        }
+        InstanceLiveStatus::Running => InstanceAction::Kill,
+        InstanceLiveStatus::NotInstalled | InstanceLiveStatus::Outdated => {
+            if is_local(instance) {
+                InstanceAction::Unavailable
+            } else if blocked {
+                InstanceAction::AddAccount
+            } else if matches!(instance.status, InstanceLiveStatus::Outdated) {
+                InstanceAction::Update
+            } else {
+                InstanceAction::Install
+            }
+        }
+        InstanceLiveStatus::NeedsLauncherUpdate if !instance.locally_installed => {
+            InstanceAction::Unavailable
+        }
+        InstanceLiveStatus::InstallFailed(_) => InstanceAction::Retry,
+        _ if blocked => InstanceAction::AddAccount,
+        InstanceLiveStatus::LaunchFailed(_) => InstanceAction::PlayAgain,
+        _ => InstanceAction::Play,
+    }
 }
 
 pub fn instance_busy(status: &InstanceLiveStatus) -> bool {

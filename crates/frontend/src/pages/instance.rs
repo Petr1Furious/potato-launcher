@@ -2,15 +2,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _,
     button::{Button, ButtonVariants as _},
+    clipboard::Clipboard,
     h_flex,
     input::Input,
     scroll::ScrollableElement,
     tab::{Tab, TabBar},
     v_flex,
 };
-use gpui_kit::{
-    App, ClipboardItem, Context, IntoElement, SharedString, Window, div, prelude::*, px,
-};
+use gpui_kit::{App, Context, IntoElement, SharedString, Window, div, prelude::*, px};
 use instance::java::{ZGC_MIN_JVM_VERSION, get_default_gc};
 use launcher_auth::providers::{AuthProviderConfig, OfflineAuthProvider};
 use launcher_bridge::{
@@ -272,27 +271,9 @@ impl InstancesPage {
                     .child(dir_name),
             )
             .child(
-                Button::new("instance-copy-dir")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Copy)
+                Clipboard::new("instance-copy-dir")
                     .tooltip(t::instances::copy_path())
-                    .on_click({
-                        let folder = folder.clone();
-                        let notifications = self.data.notifications.clone();
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                folder.to_string_lossy().to_string(),
-                            ));
-                            notifications.update(cx, |entries, cx| {
-                                entries.push(
-                                    NotificationLevel::Info,
-                                    t::notifications::copied(),
-                                    cx,
-                                )
-                            });
-                        }
-                    }),
+                    .value(folder.to_string_lossy().to_string()),
             )
             .child(
                 Button::new("instance-open-folder")
@@ -492,8 +473,14 @@ impl InstancesPage {
         }
         let resolve_state = self.data.java_resolve.read(cx).state(&handle);
         let hint = match resolve_state {
-            Some(JavaResolveState::Resolving) => Some(t::instances::java_resolving()),
-            Some(JavaResolveState::NotFound) => Some(t::instances::java_not_found()),
+            Some(JavaResolveState::Resolving) => Some(muted(t::instances::java_resolving(), cx)),
+            Some(JavaResolveState::NotFound) => Some(muted(t::instances::java_not_found(), cx)),
+            Some(JavaResolveState::Invalid) => Some(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().danger)
+                    .child(t::instances::java_invalid()),
+            ),
             _ => None,
         };
         let input = self.java_path_input.clone();
@@ -527,13 +514,16 @@ impl InstancesPage {
                                 let input = input.clone();
                                 let sender = sender.clone();
                                 let handle = handle.clone();
-                                move |_, _, cx| {
+                                cx.listener(move |page, _, _, cx| {
                                     let value = input.read(cx).value().trim().to_string();
+                                    page.data
+                                        .java_resolve
+                                        .update(cx, |cache, cx| cache.clear_invalid(&handle, cx));
                                     sender.send(MessageToBackend::SetInstanceJavaPath {
                                         instance: handle.clone(),
                                         path: (!value.is_empty()).then_some(value),
                                     });
-                                }
+                                })
                             }),
                     )
                     .child(
@@ -559,7 +549,10 @@ impl InstancesPage {
                             .ghost()
                             .icon(IconName::FolderOpen)
                             .tooltip(t::instances::java_browse())
-                            .on_click(cx.listener(move |_, _, _, cx| {
+                            .on_click(cx.listener(move |page, _, _, cx| {
+                                page.data
+                                    .java_resolve
+                                    .update(cx, |cache, cx| cache.clear_invalid(&handle, cx));
                                 let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
                                     files: true,
                                     directories: false,
@@ -582,7 +575,7 @@ impl InstancesPage {
                             })),
                     ),
             )
-            .when_some(hint, |this, hint| this.child(muted(hint, cx)))
+            .children(hint)
     }
 
     fn account_tab(

@@ -22,9 +22,9 @@ use launcher_bridge::{
 use launcher_i18n as t;
 
 use super::common::{
-    backend_display_name, backend_display_names, compatible_accounts, fetch_state_color,
-    fetch_state_label, game_label, instance_busy, is_local, muted, open_path, page_header,
-    provider_type_label, status_badge, status_dot,
+    InstanceAction, backend_display_name, backend_display_names, compatible_accounts,
+    fetch_state_color, fetch_state_label, game_label, instance_action, instance_busy, is_local,
+    muted, open_path, page_header, provider_type_label, status_badge,
 };
 use super::instances::{InstanceTab, InstancesPage, LibraryFilter, Route};
 use crate::entity::instance::InstanceEntries;
@@ -143,14 +143,7 @@ impl InstancesPage {
         let header = h_flex()
             .items_center()
             .gap_2()
-            .child(status_dot(color))
             .child(div().text_base().font_semibold().child(title.clone()))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(instances.len().to_string()),
-            )
             .when_some(state_text, |this, text| {
                 this.child(
                     div()
@@ -203,12 +196,6 @@ impl InstancesPage {
             .items_center()
             .gap_2()
             .child(div().text_base().font_semibold().child(t::common::local()))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(instances.len().to_string()),
-            )
             .child(div().flex_1())
             .child(add(cx));
         let body = if instances.is_empty() {
@@ -660,7 +647,6 @@ pub(super) fn primary_action(
 ) -> gpui_kit::AnyElement {
     let handle = instance.handle.clone();
     let id = |kind: &str| SharedString::from(format!("{kind}-{handle}"));
-    let blocked = instance.launch_blocked_reason.is_some();
     let add_account = |kind: &str| {
         let provider = instance.auth_provider.clone();
         let page = page.clone();
@@ -696,58 +682,41 @@ pub(super) fn primary_action(
             .into_any_element()
     };
 
-    match &instance.status {
-        InstanceLiveStatus::Installing { .. } => {
-            let sender = sender.clone();
-            Button::new(id("cancel"))
-                .w_full()
-                .outline()
-                .icon(IconName::X)
-                .label(t::common::cancel())
-                .on_click(move |_, _, _| {
-                    sender.send(MessageToBackend::CancelInstall(handle.clone()))
-                })
-                .into_any_element()
-        }
-        InstanceLiveStatus::LaunchPreparing { .. } | InstanceLiveStatus::Running => {
+    match instance_action(instance) {
+        InstanceAction::Cancel | InstanceAction::Kill => {
             let running = matches!(instance.status, InstanceLiveStatus::Running);
-            Button::new(id("kill"))
+            let installing = matches!(instance.status, InstanceLiveStatus::Installing { .. });
+            Button::new(id(if installing { "cancel" } else { "kill" }))
                 .w_full()
                 .outline()
-                .icon(IconName::Square)
+                .icon(if installing {
+                    IconName::X
+                } else {
+                    IconName::Square
+                })
                 .label(if running {
                     t::instances::kill()
                 } else {
                     t::common::cancel()
                 })
                 .on_click(move |_, _, _| {
-                    sender.send(MessageToBackend::KillInstance(handle.clone()))
+                    sender.send(if installing {
+                        MessageToBackend::CancelInstall(handle.clone())
+                    } else {
+                        MessageToBackend::KillInstance(handle.clone())
+                    })
                 })
                 .into_any_element()
         }
-        InstanceLiveStatus::NotInstalled | InstanceLiveStatus::Outdated => {
-            if is_local(instance) {
-                Button::new(id("unavailable"))
-                    .w_full()
-                    .label(t::instances::install())
-                    .disabled(true)
-                    .into_any_element()
-            } else if blocked {
-                add_account("add-account-install")
-            } else if matches!(instance.status, InstanceLiveStatus::Outdated) {
-                install(t::instances::update())
-            } else {
-                install(t::instances::install())
-            }
-        }
-        InstanceLiveStatus::NeedsLauncherUpdate if !instance.locally_installed => {
-            Button::new(id("needs-update"))
-                .w_full()
-                .label(t::instances::install())
-                .disabled(true)
-                .into_any_element()
-        }
-        InstanceLiveStatus::InstallFailed(_) => {
+        InstanceAction::Unavailable => Button::new(id("unavailable"))
+            .w_full()
+            .label(t::instances::install())
+            .disabled(true)
+            .into_any_element(),
+        InstanceAction::AddAccount => add_account("add-account"),
+        InstanceAction::Update => install(t::instances::update()),
+        InstanceAction::Install => install(t::instances::install()),
+        InstanceAction::Retry => {
             let local = is_local(instance);
             Button::new(id("retry"))
                 .w_full()
@@ -767,21 +736,18 @@ pub(super) fn primary_action(
                 })
                 .into_any_element()
         }
-        _ if blocked => add_account("add-account"),
-        _ => {
+        InstanceAction::Play | InstanceAction::PlayAgain => {
             let play = {
                 let sender = sender.clone();
                 let handle = handle.clone();
                 Button::new(id("play"))
                     .primary()
                     .icon(IconName::Play)
-                    .label(
-                        if matches!(instance.status, InstanceLiveStatus::LaunchFailed(_)) {
-                            t::instances::play_again()
-                        } else {
-                            t::instances::play()
-                        },
-                    )
+                    .label(if instance_action(instance) == InstanceAction::PlayAgain {
+                        t::instances::play_again()
+                    } else {
+                        t::instances::play()
+                    })
                     .on_click(move |_, _, _| {
                         sender.send(MessageToBackend::Launch {
                             instance: handle.clone(),

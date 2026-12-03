@@ -4208,6 +4208,7 @@ version = "0.0.0"
 dependencies = [
  "instance",
  "launcher-auth",
+ "serde",
  "tokio",
  "url",
 ]

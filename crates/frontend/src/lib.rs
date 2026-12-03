@@ -55,6 +55,7 @@ pub fn start(
             let theme = gpui_kit::component::Theme::global_mut(cx);
             theme.overlay = gpui_kit::black().opacity(0.55);
             theme.popover = theme.tab_bar;
+            theme.notification.placement = gpui_kit::Anchor::BottomRight;
             cx.bind_keys([
                 #[cfg(target_os = "macos")]
                 KeyBinding::new("cmd-q", Quit, None),

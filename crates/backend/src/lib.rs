@@ -38,7 +38,8 @@ use launcher_auth::{
 };
 use launcher_bridge::{
     AccountView, AuthPromptContext, BackendReceiver, BackendStatus, FrontendSender,
-    InstanceTaskView, LauncherSettingsView, MessageToBackend, MessageToFrontend, NotificationLevel,
+    InstanceTaskView, LauncherSettingsView, LogViewOptions, MessageToBackend, MessageToFrontend,
+    NotificationLevel,
 };
 use launcher_build_config::default_instance_manifest_urls;
 use launcher_i18n::{detect_system_language_code, resolve_language_code, set_lang};
@@ -66,6 +67,8 @@ pub struct Settings {
     pub hide_usernames_in_cards: bool,
     #[serde(default)]
     pub language: Option<String>,
+    #[serde(default)]
+    pub log_view: LogViewOptions,
 }
 
 impl Settings {
@@ -75,6 +78,7 @@ impl Settings {
             hide_window_after_launch: false,
             hide_usernames_in_cards: false,
             language: None,
+            log_view: LogViewOptions::default(),
         }
     }
 
@@ -584,6 +588,7 @@ impl BackendState {
             hide_window_after_launch: self.settings.hide_window_after_launch,
             hide_usernames_in_cards: self.settings.hide_usernames_in_cards,
             language: self.settings.resolved_language_code().to_string(),
+            log_view: self.settings.log_view,
         }
     }
 
@@ -970,9 +975,9 @@ impl BackendState {
             }
             Err(error) => {
                 log::error!("Install task for instance {handle} failed: {error}");
-                self.install_errors.insert(handle, error.clone());
-                tx.send(MessageToFrontend::Notification {
-                    level: NotificationLevel::Error,
+                self.install_errors.insert(handle.clone(), error.clone());
+                tx.send(MessageToFrontend::InstallFailed {
+                    instance: handle,
                     message: Arc::from(launcher_i18n::notifications::install_failed(
                         error.to_string(),
                     )),
@@ -1551,6 +1556,7 @@ impl BackendState {
     async fn set_launcher_settings(&mut self, settings: LauncherSettingsView, tx: &FrontendSender) {
         self.settings.hide_window_after_launch = settings.hide_window_after_launch;
         self.settings.hide_usernames_in_cards = settings.hide_usernames_in_cards;
+        self.settings.log_view = settings.log_view;
         self.settings.language =
             Some(resolve_language_code(Some(settings.language.as_str()), None).to_string());
         set_lang(self.settings.resolved_language_code());
@@ -1799,10 +1805,7 @@ impl BackendState {
         };
         let java_path = std::path::Path::new(&path);
         if !utils::java::check_java(&required_version, java_path).await {
-            tx.send(MessageToFrontend::Notification {
-                level: NotificationLevel::Error,
-                message: Arc::from(launcher_i18n::notifications::invalid_java_path()),
-            });
+            tx.send(MessageToFrontend::JavaPathInvalid(instance));
             return;
         }
         if let Err(err) = self

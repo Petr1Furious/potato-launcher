@@ -14,10 +14,6 @@ ru = "Настройки"
 en = "Cancel"
 ru = "Отмена"
 
-[common.dismiss]
-en = "Dismiss"
-ru = "Закрыть"
-
 [common.select]
 en = "Use"
 ru = "Выбрать"
@@ -37,22 +33,6 @@ ru = "Повторить"
 [common.local]
 en = "Local"
 ru = "Локальные"
-
-[common.error]
-en = "Error"
-ru = "Ошибка"
-
-[common.warning]
-en = "Warning"
-ru = "Предупреждение"
-
-[common.success]
-en = "Success"
-ru = "Успех"
-
-[common.info]
-en = "Info"
-ru = "Информация"
 
 [nav.accounts]
 en = "Accounts"
@@ -233,6 +213,10 @@ ru = "Сбросить"
 [instances.java_resolving]
 en = "Resolving..."
 ru = "Определение..."
+
+[instances.java_invalid]
+en = "Not a compatible Java executable"
+ru = "Не подходящий исполняемый файл Java"
 
 [instances.java_not_found]
 en = "Java not found"
@@ -710,9 +694,6 @@ ru = "Не удалось сохранить переопределение па
 en = "Failed to save JVM options: ${error: String}"
 ru = "Не удалось сохранить опции JVM: ${error: String}"
 
-[notifications.invalid_java_path]
-en = "Invalid Java installation: the selected file is not a compatible Java executable"
-ru = "Неверная установка Java: выбранный файл не является совместимым исполняемым файлом Java"
 
 [notifications.failed_save_java_path]
 en = "Failed to save Java path: ${error: String}"
@@ -902,6 +883,14 @@ ru = "Доступна новая версия лаунчера. Обновит�
 en = "Open"
 ru = "Открыть"
 
+[common.clear_all]
+en = "Clear all"
+ru = "Очистить все"
+
+[common.copy]
+en = "Copy"
+ru = "Скопировать"
+
 [nav.all]
 en = "All instances"
 ru = "Все инстансы"
@@ -990,10 +979,6 @@ ru = "Обзор"
 en = "Java & memory"
 ru = "Java и память"
 
-[logs.copy]
-en = "Copy"
-ru = "Скопировать"
-
 [logs.empty]
 en = "No launch log yet"
 ru = "Лога запуска пока нет"
@@ -1056,13 +1041,29 @@ ru = "Сочетания клавиш"
 en = "Select a Minecraft version"
 ru = "Выберите версию Minecraft"
 
+[palette.install]
+en = "Install ${name: String}"
+ru = "Установить: ${name: String}"
+
+[palette.update]
+en = "Update ${name: String}"
+ru = "Обновить: ${name: String}"
+
+[palette.retry]
+en = "Retry ${name: String}"
+ru = "Повторить: ${name: String}"
+
+[palette.add_account]
+en = "Add account for ${name: String}"
+ru = "Добавить аккаунт: ${name: String}"
+
+[palette.kill]
+en = "Kill ${name: String}"
+ru = "Завершить: ${name: String}"
+
 [palette.search]
 en = "Search"
 ru = "Поиск"
-
-[notifications.copied]
-en = "Copied"
-ru = "Скопировано"
 
 
 [memory.pack_default]

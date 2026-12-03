@@ -23,7 +23,7 @@ use url::Url;
 
 use super::common::{
     backend_display_name, backend_display_names, fetch_state_color, fetch_state_label, group,
-    group_box, muted, open_path, page_header, provider_label, row_divider, setting_row, status_dot,
+    group_box, muted, open_path, page_header, provider_label, row_divider, setting_row,
 };
 use super::instances::InstancesPage;
 
@@ -510,17 +510,12 @@ impl InstancesPage {
             let name = title.clone();
             let url = backend.url.clone();
             let sender = sender.clone();
-            let failed = matches!(
-                backend.fetch_state,
-                BackendFetchState::Error(_) | BackendFetchState::Offline
-            );
             rows.push(
                 h_flex()
                     .px_4()
                     .py_3()
                     .gap_3()
                     .items_center()
-                    .child(status_dot(color))
                     .child(
                         v_flex()
                             .flex_1()
@@ -556,15 +551,7 @@ impl InstancesPage {
                                     .child(backend.url.as_str().to_string()),
                             )
                             .children(state.map(|state| {
-                                div()
-                                    .text_xs()
-                                    .text_color(if failed {
-                                        color
-                                    } else {
-                                        cx.theme().muted_foreground
-                                    })
-                                    .line_clamp(2)
-                                    .child(state)
+                                div().text_xs().text_color(color).line_clamp(2).child(state)
                             })),
                     )
                     .child(
