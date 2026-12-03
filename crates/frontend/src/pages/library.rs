@@ -768,7 +768,7 @@ pub(super) fn primary_action(
                     for account in &others {
                         let sender = sender.clone();
                         let handle = handle.clone();
-                        let key = account.key.clone();
+                        let key = account.key;
                         menu = menu.item(
                             PopupMenuItem::new(format!(
                                 "{} · {}",
@@ -778,7 +778,7 @@ pub(super) fn primary_action(
                             .on_click(move |_, _, _| {
                                 sender.send(MessageToBackend::Launch {
                                     instance: handle.clone(),
-                                    account: Some(key.clone()),
+                                    account: Some(key),
                                 });
                             }),
                         );

@@ -261,8 +261,8 @@ pub fn build_instance_views(input: &InstanceViewBuildInput<'_>) -> Vec<InstanceV
             orphaned,
             auth_provider,
             default_xmx_mb: metadata.default_xmx_mb,
-            selected_account: settings.selected_account.clone(),
-            account_override: settings.account_override.clone(),
+            selected_account: settings.selected_account,
+            account_override: settings.account_override,
             has_required_account,
             launch_blocked_reason,
             effective_account_username: effective_account
@@ -378,8 +378,8 @@ pub fn build_instance_views(input: &InstanceViewBuildInput<'_>) -> Vec<InstanceV
                 orphaned: false,
                 auth_provider: entry.auth_backend.clone(),
                 default_xmx_mb: None,
-                selected_account: settings.selected_account.clone(),
-                account_override: settings.account_override.clone(),
+                selected_account: settings.selected_account,
+                account_override: settings.account_override,
                 has_required_account: entry.auth_backend.as_ref().is_none_or(|required| {
                     accounts.iter().any(|account| &account.provider == required)
                 }),
@@ -965,7 +965,7 @@ mod tests {
         let handle = local.handle.clone();
         let required = AuthProviderConfig::Microsoft(MicrosoftAuthProvider {});
         let account = test_account(required.clone());
-        let selected_key = account.key.clone();
+        let selected_key = account.key;
         let metadata = HashMap::from([(
             handle.clone(),
             LocalMetadataView {
@@ -977,7 +977,7 @@ mod tests {
         let settings = HashMap::from([(
             handle.clone(),
             InstanceUserSettingsView {
-                selected_account: Some(selected_key.clone()),
+                selected_account: Some(selected_key),
                 account_override: None,
                 xmx_mb: None,
                 jvm_opts: None,
@@ -1048,7 +1048,7 @@ mod tests {
         let url = Url::parse("https://a.example/manifest.json").unwrap();
         let required = AuthProviderConfig::Microsoft(MicrosoftAuthProvider {});
         let override_account = test_account(AuthProviderConfig::Offline(OfflineAuthProvider {}));
-        let override_key = override_account.key.clone();
+        let override_key = override_account.key;
         let entry = InstanceManifestEntry {
             id: "Remote".to_string(),
             format: 1,
@@ -1072,7 +1072,7 @@ mod tests {
             handle,
             InstanceUserSettingsView {
                 selected_account: None,
-                account_override: Some(override_key.clone()),
+                account_override: Some(override_key),
                 xmx_mb: None,
                 jvm_opts: None,
                 ..Default::default()
@@ -1100,7 +1100,7 @@ mod tests {
 
         let local = LocalInstance::new_local("local".to_string());
         let handle = local.handle.clone();
-        let override_account = (Uuid::new_v4(), "Tester".to_string());
+        let override_account = (Uuid::new_v4(), Uuid::new_v4());
         let metadata = HashMap::from([(
             handle.clone(),
             LocalMetadataView {
@@ -1113,7 +1113,7 @@ mod tests {
             handle.clone(),
             InstanceUserSettingsView {
                 selected_account: None,
-                account_override: Some(override_account.clone()),
+                account_override: Some(override_account),
                 xmx_mb: Some(6144),
                 jvm_opts: Some(Arc::<str>::from("-Dexample=true")),
                 ..Default::default()
@@ -1351,14 +1351,15 @@ mod tests {
     }
 
     fn test_account(provider: AuthProviderConfig) -> AccountView {
+        let uuid = Uuid::new_v4();
         AccountView {
-            key: (Uuid::new_v4(), "Tester".to_string()),
+            key: (Uuid::new_v4(), uuid),
             provider,
             data: launcher_auth::AccountData {
                 access_token: "token".to_string(),
                 refresh_token: None,
                 user_info: launcher_auth::UserInfo {
-                    uuid: Uuid::new_v4(),
+                    uuid,
                     username: "Tester".to_string(),
                 },
             },

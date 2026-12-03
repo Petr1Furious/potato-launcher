@@ -694,7 +694,7 @@ fn account_rows(
         let selected = account_is_selected(instance, account, override_section);
         let sender = sender.clone();
         let handle = instance.handle.clone();
-        let key = account.key.clone();
+        let key = account.key;
         rows.push(
             h_flex()
                 .px_4()
@@ -757,12 +757,12 @@ fn account_rows(
                         if override_section {
                             sender.send(MessageToBackend::SetInstanceAccountOverride {
                                 instance: handle.clone(),
-                                account: Some(key.clone()),
+                                account: Some(key),
                             });
                         } else {
                             sender.send(MessageToBackend::SetInstanceSelectedAccount {
                                 instance: handle.clone(),
-                                account: Some(key.clone()),
+                                account: Some(key),
                             });
                         }
                     }),

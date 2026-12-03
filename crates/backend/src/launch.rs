@@ -170,7 +170,7 @@ pub(crate) fn default_offline_account() -> (AccountKey, AuthProviderConfig, Acco
 pub(crate) fn offline_account(username: &str) -> (AccountKey, AuthProviderConfig, AccountData) {
     let provider = AuthProviderConfig::Offline(OfflineAuthProvider {});
     let data = offline_account_data(username);
-    let key = (offline_provider_id(), data.user_info.username.clone());
+    let key = (offline_provider_id(), data.user_info.uuid);
     (key, provider, data)
 }
 
@@ -178,13 +178,7 @@ pub(crate) fn stored_accounts(
     entries: impl Iterator<Item = (StorageAccountEntry, AuthProviderConfig)>,
 ) -> Vec<(AccountKey, AuthProviderConfig, AccountData)> {
     entries
-        .map(|(entry, provider)| {
-            let key = (
-                entry.provider_id,
-                entry.auth_data.user_info.username.clone(),
-            );
-            (key, provider, entry.auth_data)
-        })
+        .map(|(entry, provider)| (entry.key(), provider, entry.auth_data))
         .collect()
 }
 
@@ -483,7 +477,7 @@ pub(crate) fn stored_account_if_valid(
         accounts
             .iter()
             .find(|(account_key, _, _)| account_key == key)
-            .map(|(account_key, _, _)| account_key.clone())
+            .map(|(account_key, _, _)| *account_key)
     })
 }
 
@@ -497,7 +491,7 @@ pub(crate) fn resolve_account(
             .iter()
             .find(|(account_key, _, _)| account_key == &key)
             .map(|(_, provider, data)| (provider.clone(), data.clone()))
-            .ok_or_else(|| LaunchError::AccountNotFound(key.clone()))?;
+            .ok_or_else(|| LaunchError::AccountNotFound(key))?;
         if let Some(required) = required_provider
             && &provider != required
         {
@@ -523,8 +517,12 @@ pub(crate) fn resolve_account(
         .ok_or(LaunchError::NoAccount)
 }
 
-fn offline_provider_id() -> Uuid {
+pub(crate) fn offline_provider_id() -> Uuid {
     Uuid::new_v3(&Uuid::NAMESPACE_URL, b"potato-launcher:offline-provider")
+}
+
+pub(crate) fn offline_uuid(username: &str) -> Uuid {
+    Uuid::new_v3(&Uuid::NAMESPACE_DNS, username.as_bytes())
 }
 
 fn offline_account_data(username: &str) -> AccountData {
@@ -532,7 +530,7 @@ fn offline_account_data(username: &str) -> AccountData {
         access_token: username.to_string(),
         refresh_token: None,
         user_info: launcher_auth::UserInfo {
-            uuid: Uuid::new_v3(&Uuid::NAMESPACE_DNS, username.as_bytes()),
+            uuid: offline_uuid(username),
             username: username.to_string(),
         },
     }
@@ -624,9 +622,9 @@ mod tests {
     fn requested_account_must_match_required_provider() {
         let required = AuthProviderConfig::Microsoft(MicrosoftAuthProvider {});
         let (key, provider, account) = offline_account("Tester");
-        let accounts = vec![(key.clone(), provider, account)];
+        let accounts = vec![(key, provider, account)];
 
-        let err = resolve_account(Some(key.clone()), Some(&required), &accounts).unwrap_err();
+        let err = resolve_account(Some(key), Some(&required), &accounts).unwrap_err();
 
         assert!(matches!(
             err,
@@ -704,13 +702,10 @@ mod tests {
     #[test]
     fn stored_account_if_valid_ignores_missing_account() {
         let (key, provider, account) = offline_account("Tester");
-        let accounts = vec![(key.clone(), provider, account)];
-        let stale = (key.0, "DeletedUser".to_string());
+        let accounts = vec![(key, provider, account)];
+        let stale = (key.0, Uuid::new_v4());
 
         assert_eq!(stored_account_if_valid(&Some(stale), &accounts), None);
-        assert_eq!(
-            stored_account_if_valid(&Some(key.clone()), &accounts),
-            Some(key)
-        );
+        assert_eq!(stored_account_if_valid(&Some(key), &accounts), Some(key));
     }
 }

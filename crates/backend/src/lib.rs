@@ -334,7 +334,7 @@ impl BackendState {
             }
         };
 
-        let auth_path = launcher_dir.join("auth_data.json");
+        let auth_path = launcher_dir.join(AUTH_FILE);
         let auth_storage = match AuthStorage::load(auth_path.clone()).await {
             Ok(storage) => storage,
             Err(err) => {
@@ -444,14 +444,7 @@ impl BackendState {
             .accounts()
             .filter_map(|entry| {
                 let provider = self.auth_storage.get_provider(entry.provider_id)?.clone();
-                Some((
-                    (
-                        entry.provider_id,
-                        entry.auth_data.user_info.username.clone(),
-                    ),
-                    provider,
-                    entry.auth_data.clone(),
-                ))
+                Some((entry.key(), provider, entry.auth_data.clone()))
             })
             .enumerate()
             .map(|(index, (key, provider, data))| AccountView {
@@ -533,8 +526,8 @@ impl BackendState {
                 (
                     local.handle.clone(),
                     instances::InstanceUserSettingsView {
-                        selected_account: settings.selected_account.clone(),
-                        account_override: settings.account_override.clone(),
+                        selected_account: settings.selected_account,
+                        account_override: settings.account_override,
                         xmx_mb: settings.xmx_mb,
                         jvm_opts: settings
                             .jvm_opts
@@ -1269,7 +1262,7 @@ impl BackendState {
         let (key, provider, account) = launch::offline_account(nickname);
         match self.auth_storage.insert_account(&provider, account).await {
             Ok(_) => {
-                log::info!("Added offline account {}", key.1);
+                log::info!("Added offline account {nickname}");
             }
             Err(err) => {
                 log::error!("Failed to save offline account {key:?}: {err:#}");
@@ -1308,7 +1301,7 @@ impl BackendState {
     }
 
     async fn remove_account(&mut self, key: AccountKey, tx: &FrontendSender) {
-        match self.auth_storage.delete_account(key.0, &key.1).await {
+        match self.auth_storage.delete_account(&key).await {
             Ok(()) => {
                 if let Err(err) = self.clear_account_references(&key).await {
                     log::warn!("Failed to clear instance account references for {key:?}: {err:#}");
@@ -2298,29 +2291,91 @@ fn parse_xmx_mb(value: Option<&str>) -> Option<u64> {
 }
 
 /// Bump when older launchers can't read the data folder anymore, and migrate in `check_data_format`.
-const DATA_FORMAT: u32 = 1;
+const DATA_FORMAT: u32 = 2;
+const AUTH_FILE: &str = "auth_data.json";
 const DATA_FORMAT_FILE: &str = "data_format";
 /// Must stay under `potato gc`'s default 2-hour grace.
 const CATALOG_REFRESH: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 async fn check_data_format(launcher_dir: &Path) -> anyhow::Result<bool> {
     let path = launcher_dir.join(DATA_FORMAT_FILE);
-    match tokio::fs::read_to_string(&path).await {
-        Ok(content) => {
-            let found = content.trim().parse::<u32>().unwrap_or(u32::MAX);
-            if found > DATA_FORMAT {
-                return Ok(false);
-            }
-            if found == DATA_FORMAT {
-                return Ok(true);
-            }
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+    // Folders from before the format file existed are format 0.
+    let found = match tokio::fs::read_to_string(&path).await {
+        Ok(content) => content.trim().parse::<u32>().unwrap_or(u32::MAX),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => 0,
         Err(err) => return Err(err.into()),
+    };
+    if found > DATA_FORMAT {
+        return Ok(false);
+    }
+    if found == DATA_FORMAT {
+        return Ok(true);
+    }
+    if found < 2 {
+        migrate_account_keys(launcher_dir).await?;
     }
     tokio::fs::create_dir_all(launcher_dir).await?;
     files::write_file_atomic(&path, format!("{DATA_FORMAT}\n").as_bytes()).await?;
     Ok(true)
+}
+
+/// Format 1 stored accounts in instance settings as `[provider, username]`, and
+/// saved a renamed account as a second one.
+async fn migrate_account_keys(launcher_dir: &Path) -> anyhow::Result<()> {
+    // A corrupt file is backed up and reset when the state loads.
+    let Ok(mut auth) = AuthStorage::load(launcher_dir.join(AUTH_FILE)).await else {
+        return Ok(());
+    };
+    let data_dir = DataDir::new(launcher_dir.to_path_buf());
+    let mut dirs = match tokio::fs::read_dir(InstancesDir::root().to_fs(&data_dir)).await {
+        Ok(dirs) => Some(dirs),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err.into()),
+    };
+    while let Some(dirs) = dirs.as_mut()
+        && let Some(entry) = dirs.next_entry().await?
+    {
+        let path = InstancesDir::root()
+            .instance_dir(&entry.file_name().to_string_lossy())
+            .with_data_dir(data_dir.clone())
+            .settings_path();
+        let Ok(bytes) = tokio::fs::read(&path).await else {
+            continue;
+        };
+        let Ok(mut settings) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let mut changed = false;
+        for field in ["selected_account", "account_override"] {
+            let Some(slot) = settings.get_mut(field) else {
+                continue;
+            };
+            let Some([provider, username]) = slot.as_array().map(Vec::as_slice) else {
+                continue;
+            };
+            let Some(username) = username.as_str() else {
+                continue;
+            };
+            if username.parse::<uuid::Uuid>().is_ok() {
+                continue;
+            }
+            let key = provider.as_str().and_then(|provider| {
+                let provider = provider.parse::<uuid::Uuid>().ok()?;
+                let uuid = auth.find_by_username(provider, username).or_else(|| {
+                    (provider == launch::offline_provider_id())
+                        .then(|| launch::offline_uuid(username))
+                })?;
+                Some((provider, uuid))
+            });
+            *slot = serde_json::to_value(key)?;
+            changed = true;
+        }
+        if changed {
+            files::write_file_atomic(&path, &serde_json::to_vec_pretty(&settings)?).await?;
+        }
+    }
+    auth.merge_duplicates().await?;
+    Ok(())
 }
 
 pub async fn run(
@@ -2632,5 +2687,142 @@ mod data_format_tests {
         );
         std::fs::write(dir.path().join(DATA_FORMAT_FILE), "999\n").unwrap();
         assert!(!check_data_format(dir.path()).await.unwrap());
+    }
+
+    fn account(uuid: uuid::Uuid, username: &str) -> AccountData {
+        AccountData {
+            access_token: format!("token-{username}"),
+            refresh_token: None,
+            user_info: launcher_auth::UserInfo {
+                uuid,
+                username: username.to_string(),
+            },
+        }
+    }
+
+    fn telegram() -> AuthProviderConfig {
+        AuthProviderConfig::Telegram(launcher_auth::providers::TGAuthProvider {
+            auth_base_url: "https://auth.example".to_string(),
+        })
+    }
+
+    fn write_settings(dir: &Path, instance: &str, settings: serde_json::Value) -> PathBuf {
+        let path = InstancesDir::root()
+            .instance_dir(instance)
+            .with_data_dir(DataDir::new(dir.to_path_buf()))
+            .settings_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&settings).unwrap()).unwrap();
+        path
+    }
+
+    fn read_json(path: &Path) -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn renamed_accounts_replace_the_old_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut auth = AuthStorage::empty(dir.path().join(AUTH_FILE));
+        let uuid = uuid::Uuid::new_v4();
+        let old = auth
+            .insert_account(&telegram(), account(uuid, "Old"))
+            .await
+            .unwrap();
+        let new = auth
+            .insert_account(&telegram(), account(uuid, "New"))
+            .await
+            .unwrap();
+        assert_eq!(old, new);
+        let names = auth
+            .accounts()
+            .map(|entry| entry.auth_data.user_info.username.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["New"]);
+    }
+
+    #[tokio::test]
+    async fn migrates_username_keys_and_merges_renamed_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(DATA_FORMAT_FILE), "1\n").unwrap();
+        let auth_path = dir.path().join(AUTH_FILE);
+        let uuid = uuid::Uuid::new_v4();
+        let mut auth = AuthStorage::empty(auth_path.clone());
+        let (provider, _) = auth
+            .insert_account(&telegram(), account(uuid, "Old"))
+            .await
+            .unwrap();
+
+        let mut stored = read_json(&auth_path);
+        let mut renamed = stored["accounts"][0].clone();
+        renamed["user_info"]["username"] = "New".into();
+        renamed["access_token"] = "token-New".into();
+        stored["accounts"].as_array_mut().unwrap().push(renamed);
+        std::fs::write(&auth_path, serde_json::to_vec(&stored).unwrap()).unwrap();
+
+        let offline = launch::offline_provider_id();
+        let renamed_ref = write_settings(
+            dir.path(),
+            "renamed",
+            serde_json::json!({
+                "selected_account": [provider, "Old"],
+                "account_override": [offline, "Player"],
+                "xmx_mb": 4096,
+            }),
+        );
+        let missing_ref = write_settings(
+            dir.path(),
+            "missing",
+            serde_json::json!({ "account_override": [provider, "Gone"] }),
+        );
+        let current = serde_json::json!({ "selected_account": [provider, uuid] });
+        let current_ref = write_settings(dir.path(), "current", current.clone());
+
+        assert!(check_data_format(dir.path()).await.unwrap());
+
+        let settings = read_json(&renamed_ref);
+        assert_eq!(
+            settings["selected_account"],
+            serde_json::json!([provider, uuid])
+        );
+        assert_eq!(
+            settings["account_override"],
+            serde_json::json!([offline, launch::offline_uuid("Player")])
+        );
+        assert_eq!(settings["xmx_mb"], 4096);
+        assert!(read_json(&missing_ref)["account_override"].is_null());
+        assert_eq!(read_json(&current_ref), current);
+
+        let parsed: InstanceUserSettings =
+            serde_json::from_slice(&std::fs::read(&renamed_ref).unwrap()).unwrap();
+        assert_eq!(parsed.selected_account, Some((provider, uuid)));
+        assert_eq!(parsed.xmx_mb, Some(4096));
+
+        let auth = AuthStorage::load(auth_path).await.unwrap();
+        let accounts = auth
+            .accounts()
+            .map(|entry| entry.auth_data.user_info.username.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(accounts, vec!["New"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(DATA_FORMAT_FILE)).unwrap(),
+            format!("{DATA_FORMAT}\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn folders_without_a_format_file_are_migrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let offline = launch::offline_provider_id();
+        let path = write_settings(
+            dir.path(),
+            "old",
+            serde_json::json!({ "selected_account": [offline, "Player"] }),
+        );
+        assert!(check_data_format(dir.path()).await.unwrap());
+        assert_eq!(
+            read_json(&path)["selected_account"],
+            serde_json::json!([offline, launch::offline_uuid("Player")])
+        );
     }
 }

@@ -220,7 +220,7 @@ impl InstancesPage {
             if index > 0 {
                 rows.push(row_divider(cx));
             }
-            let key = account.key.clone();
+            let key = account.key;
             let sender = sender.clone();
             let name = account.data.user_info.username.clone();
             rows.push(
@@ -265,9 +265,9 @@ impl InstancesPage {
                         .tooltip(t::common::remove())
                         .on_click(move |_, window, cx| {
                             let sender = sender.clone();
-                            let key = key.clone();
+                            let key = key;
                             confirm_remove(name.clone(), window, cx, move || {
-                                sender.send(MessageToBackend::RemoveAccount(key.clone()))
+                                sender.send(MessageToBackend::RemoveAccount(key))
                             });
                         }),
                     ),
