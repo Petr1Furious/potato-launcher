@@ -254,6 +254,7 @@ fn optional_set_downloads_to_cache_and_links_when_enabled() {
             display_name: LocalizedString::Plain("Extras".to_string()),
             enabled_by_default: false,
             mod_ids: vec!["jei".to_string()],
+            os: vec![],
         }],
         ..default_settings(ModSyncMode::Delta)
     };
@@ -293,6 +294,7 @@ fn optional_set_disabled_keeps_cache_check_and_removes_link() {
             display_name: LocalizedString::Plain("Extras".to_string()),
             enabled_by_default: true,
             mod_ids: vec!["jei".to_string()],
+            os: vec![],
         }],
         ..default_settings(ModSyncMode::Delta)
     };
@@ -325,6 +327,7 @@ fn resolves_optional_set_defaults_and_user_preferences() {
             display_name: LocalizedString::Plain("Extras".to_string()),
             enabled_by_default: true,
             mod_ids: vec!["jei".to_string()],
+            os: vec![],
         }],
         ..default_settings(ModSyncMode::Delta)
     };
@@ -388,6 +391,7 @@ fn mirror_optional_set_removes_stale_path_when_filename_changes() {
             display_name: LocalizedString::Plain("Extras".to_string()),
             enabled_by_default: true,
             mod_ids: vec!["jei".to_string()],
+            os: vec![],
         }],
         ..default_settings(ModSyncMode::Mirror)
     };
@@ -557,6 +561,7 @@ fn optional_set_only_uses_entry_for_current_os() {
             display_name: LocalizedString::Plain("Voxy".to_string()),
             enabled_by_default: true,
             mod_ids: vec!["voxy".to_string()],
+            os: vec![],
         }],
         ..default_settings(ModSyncMode::Mirror)
     };
@@ -594,6 +599,7 @@ fn extras_set(mode: ModSyncMode) -> ModSyncSettings {
             display_name: LocalizedString::Plain("Extras".to_string()),
             enabled_by_default: true,
             mod_ids: vec!["jei".to_string()],
+            os: vec![],
         }],
         ..default_settings(mode)
     }

@@ -50,6 +50,7 @@ pub fn build_optional_mod_set_views(
     language: &str,
 ) -> Arc<[OptionalModSetView]> {
     sets.iter()
+        .filter(|set| set.applies_to_current_os())
         .map(|set| OptionalModSetView {
             set_id: Arc::<str>::from(set.id.as_str()),
             display_name: Arc::<str>::from(
@@ -909,6 +910,7 @@ mod tests {
                         ])),
                         enabled_by_default: true,
                         mod_ids: vec![],
+                        os: vec![],
                     }],
                     ..Default::default()
                 },
@@ -1205,6 +1207,7 @@ mod tests {
             display_name: LocalizedString::Plain(id.to_string()),
             enabled_by_default: false,
             mod_ids: vec![],
+            os: vec![],
         }
     }
 
@@ -1274,6 +1277,26 @@ mod tests {
         let catalogs = HashMap::from([(url, ok_catalog(catalog))]);
         let views = TestBuildFixture::default().build(&[], &catalogs, &[]);
         assert_eq!(set_ids(&views[0]), ["shaders"]);
+    }
+
+    #[test]
+    fn optional_sets_for_other_systems_are_hidden() {
+        let url = Url::parse("https://a.example/manifest.json").unwrap();
+        let mut catalog = manifest([("pack", "sha1")]);
+        let current = instance::os::get_os_name();
+        let other = if current == "windows" {
+            "osx"
+        } else {
+            "windows"
+        };
+        let mut here = optional_set("here");
+        here.os = vec![current];
+        let mut elsewhere = optional_set("elsewhere");
+        elsewhere.os = vec![other.to_string()];
+        catalog.instances[0].optional_sets = Some(vec![here, elsewhere, optional_set("all")]);
+        let catalogs = HashMap::from([(url, ok_catalog(catalog))]);
+        let views = TestBuildFixture::default().build(&[], &catalogs, &[]);
+        assert_eq!(set_ids(&views[0]), ["here", "all"]);
     }
 
     #[test]

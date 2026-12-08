@@ -305,6 +305,7 @@ pub async fn build(ctx: &mut Ctx, commit: &str) -> anyhow::Result<BuildOutput> {
                 display_name: set.display_name.clone(),
                 enabled_by_default: set.enabled_by_default,
                 mod_ids: set.mods.clone(),
+                os: Vec::new(),
             })
             .collect(),
     };

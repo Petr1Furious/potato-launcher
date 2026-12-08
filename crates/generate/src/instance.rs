@@ -150,6 +150,25 @@ pub fn validate_mod_sync_overrides(
     Ok(())
 }
 
+fn fill_optional_set_os(mod_sync: &mut ModSyncSettings, mod_entries: &[ModEntry]) {
+    for set in &mut mod_sync.optional_sets {
+        let mut os = Vec::new();
+        for entry in mod_entries
+            .iter()
+            .filter(|entry| set.mod_ids.contains(&entry.mod_id))
+        {
+            if entry.os.is_empty() {
+                os.clear();
+                break;
+            }
+            os.extend(entry.os.iter().cloned());
+        }
+        os.sort();
+        os.dedup();
+        set.os = os;
+    }
+}
+
 async fn collect_mod_entries(
     source_dir: &Path,
     base_url: &BaseUrl,
@@ -776,6 +795,8 @@ impl InstanceGenerator {
             Vec::new()
         };
         validate_mod_sync_overrides(&mod_entries, &self.spec.mod_sync)?;
+        let mut mod_sync = self.spec.mod_sync.clone();
+        fill_optional_set_os(&mut mod_sync, &mod_entries);
 
         let authlib_injector = default_authlib_injector_library();
         check_tasks.extend(authlib_injector.get_check_tasks(output_dir, os_arch)?);
@@ -787,7 +808,7 @@ impl InstanceGenerator {
                 auth_backend: self.spec.auth_backend,
                 content_rules,
                 mod_entries,
-                mod_sync: self.spec.mod_sync.clone(),
+                mod_sync,
                 resource_sync: self.spec.resource_sync,
                 resources_url_base,
                 extra_forge_libs,
@@ -832,6 +853,29 @@ mod tests {
             },
             os: os.iter().map(|os| os.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn optional_set_os_is_the_union_of_its_mods() {
+        let set = |id: &str, mods: &[&str]| instance::mod_sync::OptionalModSet {
+            id: id.to_string(),
+            display_name: instance::localized::LocalizedString::Plain(id.to_string()),
+            enabled_by_default: false,
+            mod_ids: mods.iter().map(|id| id.to_string()).collect(),
+            os: vec![],
+        };
+        let mut mod_sync = ModSyncSettings {
+            optional_sets: vec![set("voxy", &["voxy"]), set("mixed", &["voxy", "jei"])],
+            ..Default::default()
+        };
+        let entries = [
+            entry("voxy", "a.jar", &["osx"]),
+            entry("voxy", "b.jar", &["windows"]),
+            entry("jei", "jei.jar", &[]),
+        ];
+        fill_optional_set_os(&mut mod_sync, &entries);
+        assert_eq!(mod_sync.optional_sets[0].os, ["osx", "windows"]);
+        assert!(mod_sync.optional_sets[1].os.is_empty());
     }
 
     #[test]

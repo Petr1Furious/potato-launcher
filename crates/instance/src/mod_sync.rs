@@ -27,6 +27,15 @@ pub struct OptionalModSet {
     #[serde(default)]
     pub enabled_by_default: bool,
     pub mod_ids: Vec<String>,
+    /// OS names any of the set's mods apply to, filled in by the generator (empty means all)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub os: Vec<String>,
+}
+
+impl OptionalModSet {
+    pub fn applies_to_current_os(&self) -> bool {
+        self.os.is_empty() || self.os.contains(&crate::os::get_os_name())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
