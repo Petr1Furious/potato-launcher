@@ -39,7 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["windows-latest", "ubuntu-latest", "macos-latest"]
+        # pin ubuntu-24.04 for older glibc
+        os: ["windows-latest", "ubuntu-24.04", "macos-latest"]
 
     steps:
       - uses: actions/checkout@v7
